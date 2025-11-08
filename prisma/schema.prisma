@@ -1,0 +1,250 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  role          UserRole @default(TRADER)
+  balance       Float    @default(0)
+  margin        Float    @default(0)
+  dailyLossLimit Float   @default(0)
+  positionLimit Float    @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  orders        Order[]
+  portfolios    Portfolio[]
+  watchlists    Watchlist[]
+  transactions  Transaction[]
+  positions     Position[]
+  strategies    Strategy[]
+}
+
+enum UserRole {
+  ADMIN
+  TRADER
+  VIEWER
+}
+
+model Stock {
+  id            String   @id @default(cuid())
+  symbol        String   @unique
+  name          String
+  sector        String?
+  currentPrice  Float?
+  previousClose Float?
+  open          Float?
+  high          Float?
+  low           Float?
+  volume        Int?
+  marketCap     Float?
+  isin          String?  @unique
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  orders        Order[]
+  positions     Position[]
+  watchlistItems WatchlistItem[]
+  marketData    MarketData[]
+  transactions  Transaction[]
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  userId        String
+  stockId       String
+  type          OrderType
+  side          OrderSide
+  quantity      Int
+  price         Float?
+  stopPrice     Float?
+  status        OrderStatus @default(PENDING)
+  filledQuantity Int        @default(0)
+  averagePrice  Float?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  expiresAt     DateTime?
+  parentId      String?     // For OCO/OTO orders
+
+  // Relations
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stock         Stock       @relation(fields: [stockId], references: [id])
+  transactions  Transaction[]
+  childOrders   Order[]     @relation("OrderHierarchy")
+  parentOrder   Order?      @relation("OrderHierarchy", fields: [parentId], references: [id])
+}
+
+enum OrderType {
+  MARKET
+  LIMIT
+  STOP_LOSS
+  STOP_LIMIT
+  BRACKET
+}
+
+enum OrderSide {
+  BUY
+  SELL
+}
+
+enum OrderStatus {
+  PENDING
+  PARTIALLY_FILLED
+  FILLED
+  CANCELLED
+  REJECTED
+  EXPIRED
+}
+
+model Portfolio {
+  id            String   @id @default(cuid())
+  userId        String
+  name          String
+  totalValue    Float    @default(0)
+  cashBalance   Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  positions     Position[]
+}
+
+model Position {
+  id            String   @id @default(cuid())
+  userId        String
+  stockId       String
+  portfolioId   String?
+  quantity      Int
+  averagePrice  Float
+  currentPrice  Float?
+  unrealizedPnL Float?
+  realizedPnL   Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stock         Stock     @relation(fields: [stockId], references: [id])
+  portfolio     Portfolio? @relation(fields: [portfolioId], references: [id])
+}
+
+model Transaction {
+  id            String           @id @default(cuid())
+  orderId       String
+  userId        String
+  stockId       String
+  quantity      Int
+  price         Float
+  type          TransactionType
+  createdAt     DateTime         @default(now())
+
+  // Relations
+  order         Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stock         Stock            @relation(fields: [stockId], references: [id])
+}
+
+enum TransactionType {
+  BUY
+  SELL
+  DIVIDEND
+  FEE
+}
+
+model Watchlist {
+  id            String   @id @default(cuid())
+  userId        String
+  name          String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items         WatchlistItem[]
+}
+
+model WatchlistItem {
+  id            String   @id @default(cuid())
+  watchlistId   String
+  stockId       String
+  createdAt     DateTime @default(now())
+
+  // Relations
+  watchlist     Watchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+  stock         Stock     @relation(fields: [stockId], references: [id])
+
+  @@unique([watchlistId, stockId])
+}
+
+model MarketData {
+  id            String   @id @default(cuid())
+  stockId       String
+  timestamp     DateTime @default(now())
+  open          Float
+  high          Float
+  low           Float
+  close         Float
+  volume        Int
+  vwap          Float?
+
+  // Relations
+  stock         Stock     @relation(fields: [stockId], references: [id], onDelete: Cascade)
+}
+
+model Strategy {
+  id            String           @id @default(cuid())
+  userId        String
+  name          String
+  description   String?
+  type          StrategyType
+  config        String           // JSON configuration
+  isActive      Boolean          @default(false)
+  isPaperTrading Boolean         @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  // Relations
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  performance   StrategyPerformance[]
+}
+
+enum StrategyType {
+  MOVING_AVERAGE
+  RSI
+  MACD
+  ARBITRAGE
+  CUSTOM
+}
+
+model StrategyPerformance {
+  id            String   @id @default(cuid())
+  strategyId    String
+  date          DateTime @default(now())
+  totalReturn   Float
+  sharpeRatio   Float?
+  maxDrawdown   Float?
+  winRate       Float?
+  profitFactor  Float?
+  tradesCount   Int?
+
+  // Relations
+  strategy      Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+}
